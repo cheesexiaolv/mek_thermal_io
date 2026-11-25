@@ -1,0 +1,121 @@
+# Mek Thermal IO — 设计规格（已定稿 2026-11-13）
+
+> 结论来源分两类，全文标注：
+> - **直读** = 直接读 Mekanism 10.7.19.85 官方 sources jar（`reference/Mekanism-1.21.1-10.7.19.85/src/`，行号以此为准）；
+> - **推断** = 由调用链/行为反推，实现前需再核。
+
+## 1. 决策（用户已拍板，不再讨论）
+
+| 项 | 决定 |
+|---|---|
+| modid / jar | `mek_thermal_io` / `mek_thermal_io-1.21.1-<ver>.jar` |
+| MC / 平台 | 1.21.1 / NeoForge 21.1.x（实机 AQS 0.2.6 = 21.1.264，工程钉 21.1.265） |
+| Mekanism | 10.7.19.85，**硬依赖**（`compileOnly` + `runtimeOnly`，非 api jar） |
+| Thermal 依赖 | **无**。Thermal 没有 1.21.1（Modrinth 最高 1.20.1、仅 Forge）⇒ "Thermal 式"= 行为参考 |
+| 弹出覆盖范围 | 物品 + 流体 + 化学品（gas/infuse/pigment…）；**能量保持原版不动** |
+| 弹出速率 | "能弹多少弹多少"：不受 Mekanism config 的 `fluidAutoEjectRate` / `chemicalAutoEjectRate` 限速 |
+| 抽入 | 新增「抽入升级」物品，**塞进 Mekanism 机器自带的升级槽**即生效，取出即关，**不消耗** |
+| 抽入速率 | 每个输入面每 tick 尽可能灌满输入槽 |
+| GUI | 无自有 GUI，完全复用 Mekanism 现有界面 |
+
+## 2. 参考资料（已就位，不要重新下载）
+
+| 内容 | 路径 |
+|---|---|
+| Mekanism 10.7.19.85 官方源码 | `D:\MC_mod\reference\Mekanism-1.21.1-10.7.19.85\src\` |
+| 同版本 sources jar / 主 jar | `D:\MC_mod\reference\Mekanism-1.21.1-10.7.19.85\Mekanism-1.21.1-10.7.19.85-sources.jar` |
+| Thermal 11.0（1.19.2）源码，行为参考 | `D:\MC_mod\reference\Thermal-1.19.2\`（`thermal_expansion_src` / `thermal_core_src` / `cofh_core_src`） |
+| 实机 Mekanism jar（对照 sha256 用） | `D:\PCL\tech\versions\AQS 0.2.6\mods\Mekanism-1.21.1-10.7.19.85.jar` |
+
+## 3. Mekanism 内部结构（直读核对表）
+
+### 3.1 机器 tick 入口
+- `TileEntityMekanism.tickServer(Level, BlockPos, BlockState, TileEntityMekanism)` — `mekanism/common/tile/base/TileEntityMekanism.java:629`，**静态方法**，所有 Mekanism 机器方块实体的 Ticker 都指向它（推断：`MekanismTileEntityBlock` 统一挂 ticker）。
+- 该方法内 line 642 调 `tile.upgradeComponent.tickServer()`（升级槽消费逻辑）。
+- 自动弹出**不在这里**：由各机器自己的 `onUpdateServer()` 里调 `ejector.tickServer()`（推断，需在实现时任一机器上确认）。
+
+### 3.2 自动弹出：`TileComponentEjector`
+文件：`mekanism/common/tile/component/TileComponentEjector.java`
+
+- `tickServer()` line 141-160：
+  - 遍历 `EnumUtils.TRANSMISSION_TYPES`，只处理 `configInfo.get(type) != null && isEjecting(info, type)`；
+  - `ITEM` 分支受 `tickDelay` 限制（line 150-154）：`tickDelay == 0` 才 `outputItems(facing, info)`，否则自减；
+  - 其它类型（除 `HEAT`）每 tick 直接 `eject(type, facing, info)`。
+- `isEjecting(info, type)` line 137-138：`info.isEjecting() && (canEject == null || canEject.test(type))` —— **这就是 GUI 里那个"自动弹出"开关**，必须保留。
+- `eject(...)` line 175-245：按 `DataType.canOutput()` 收集输出面 → 逐个容器：
+  - 化学品 `ChemicalUtil.emit(caches, tank, chemicalEjectRate.getAsLong())` — line 227
+  - 流体 `FluidUtils.emit(caches, (IExtendedFluidTank) entry.getKey(), fluidEjectRate.getAsInt())` — line 231
+  - 能量 `CableUtils.emit(caches, container, energyEjectRate == null ? container.getMaxEnergy() : energyEjectRate.getAsLong())` — line 244（**不动**）
+- `outputItems(Direction facing, ConfigInfo info)` line 269：只处理 `InventorySlotInfo`；`InventoryUtils.getEjectItemMap(new EjectTransitRequest(handler), inventorySlotInfo.getSlots())` 聚合输出槽物品，逐个面 `ejectMap.eject(tile, capability, 0, outputColorFunction)`；方法末尾 `tickDelay = 10`（直读，约 line 318）。
+- 速率字段来源：构造注入 `chemicalEjectRate` / `fluidEjectRate` / `energyEjectRate`，默认取 `MekanismConfig.general.chemicalAutoEjectRate` / `fluidAutoEjectRate`（推断其在 `MekanismConfig.general`，实现时以构造器默认值为准）。
+- `getSidesForData(info, facing, dataType)` line 332：把 `RelativeSide` + `DataType` 翻成实际 `Direction` 集合。
+- `hasStrictInput()` line 354：**只被 Logistical Transporter 使用**（`TransporterUtils:91`、`InventoryNetwork:71`），与机器自身弹出/抽入无关。
+
+### 3.3 升级槽：`TileComponentUpgrade` + `UpgradeInventorySlot`
+- `TileComponentUpgrade`（key `component_upgrade`）：
+  - `tickServer()` line 72 起：只在 `canCheckUpgrades` 为真时检查一次；只有 `stack.getItem() instanceof IUpgradeItem` 才会被消费（line 75）。
+    ⇒ **我们的物品只要放行到槽里，就不会被吞**。
+  - `applyImplicitComponents` line 196：方块物品形态用 `upgradeSlot.setStack(...)`（**走校验**，见 3.4）。
+  - `deserialize/serialize`：`ContainerType.ITEM.saveTo/readFrom` → `readFrom` 走 `setStackUnchecked`（`BasicInventorySlot`），所以我们的物品**能正常存档/读档**。
+- `UpgradeInventorySlot`（`mekanism/common/inventory/slot/UpgradeInventorySlot.java`）：
+  - `input(listener, supportedTypes)` line 24-34：`canInsert = (stack, type) -> item instanceof IUpgradeItem && supportedTypes.contains(type)`；
+  - 私有构造 line 40-43：`super(manualOnly(), canInsert, stack -> stack.getItem() instanceof IUpgradeItem, listener, 0, 0)`，第三个参数是 `validator`（`BasicInventorySlot.isItemValid` 用它，GUI 手动放入走这条）。
+  - ⇒ 放行我们的物品**要改两处**：`canInsert` 与 `validator`。
+
+### 3.4 `mekanism.api.Upgrade` 是封闭 enum
+`mekanism/api/Upgrade.java`：`SPEED / ENERGY / FILTER / CHEMICAL / MUFFLING / ANCHOR / STONE_GENERATOR` 七个常量，`BY_ID`/`CODEC` 都按枚举固化。
+⇒ **不可能**新增升级类型；抽入升级只能是本 mod 自己的物品 + 自己的判定逻辑（不要试图把它塞进 `upgrades` map）。
+
+### 3.5 面配置
+`TileComponentConfig` / `ConfigInfo` / `DataType`（`mekanism/common/tile/component/config/`）：`DataType.canOutput()` / `canInput()`；`ConfigInfo.getSlotInfo(DataType.INPUT)` → `InventorySlotInfo.getSlots()` = 机器输入槽。
+
+## 4. 实现方案
+
+### 4.1 弹出（覆盖原版）
+| # | 目标 | 注入方式 | 行为 |
+|---|---|---|---|
+| M1 | `TileComponentEjector#outputItems(Direction, ConfigInfo)` | `@Inject(HEAD, cancellable=true)`，取消原版 | 自实现：每 tick 把输出槽物品推满所有输出面；按面轮转（记住上次起始面，避免总是第一个面吃满）；尊重 `strictInput`（推断：不需要，见 3.2 末）与槽位 `isItemValid` |
+| M2 | `TileComponentEjector#eject` 内 `ChemicalUtil.emit(...)` 的 rate 实参 | `@ModifyArg`（index 2） | 换成罐内存量（`tank.getStored()`），即"能弹多少弹多少" |
+| M3 | 同方法内 `FluidUtils.emit(...)` 的 rate 实参 | `@ModifyArg`（index 2） | 换成 `tank.getFluidAmount()` |
+| M4 | 能量 `CableUtils.emit(...)` | **不动** | 用户要求 |
+
+注意：M1 取消 `outputItems` 后，Mekanism 自己不再写 `tickDelay = 10`；而我们每 tick 都要弹，所以**必须保证 `tickDelay` 保持 0**（`@Shadow` 字段可写，或 M1 中置 0）。
+
+### 4.2 抽入（新增「抽入升级」）
+| # | 目标 | 注入方式 | 行为 |
+|---|---|---|---|
+| M5 | `UpgradeInventorySlot#input` 的 `canInsert`（`new UpgradeInventorySlot(...)` 第 2 实参） | `@ModifyArg` | OR 上 `stack.is(MOD_ITEMS.INSERT_UPGRADE)` |
+| M6 | `UpgradeInventorySlot` 私有构造第 3 实参（validator） | `@ModifyArg` | 同上（否则 GUI 手动放入被拒） |
+| M7 | `TileEntityMekanism.tickServer`（静态）HEAD | `@Inject`（handler 必须 static） | 若 `tile.getComponent().getUpgradeSlot().getStack()` 是我们的物品 → 抽入 |
+| M8（备选） | `TileComponentUpgrade#applyImplicitComponents` 的 `setStack` | 必要时 `@ModifyArg` | 防止"方块物品形态"丢升级物品（先不做，验收时确认是否触发） |
+
+抽入逻辑（M7 内）：
+1. `tile instanceof ISideConfiguration` 取 `config`；`config.getConfig(TransmissionType.ITEM)` 为 null → 跳过。
+2. 输入面 = `ConfigInfo` 中 `DataType` 满足 `canInput()` 的面（`getSideConfig()` 遍历 + `RelativeSide.getDirection(facing)`）。
+3. 每面取邻接 `IItemHandler`（`level.getCapability(Capabilities.ItemHandler.BLOCK, pos.relative(side), side.getOpposite())`）。
+4. 目标槽 = `configInfo.getSlotInfo(DataType.INPUT)` 的 `InventorySlotInfo.getSlots()`（排除输出槽）；对每个源槽 `extractItem(..., SIMULATE)` → 目标槽 `insertItem(..., EXECUTE, AutomationType.INTERNAL)`，循环直到灌满或源空。
+5. 性能：按面缓存 `BlockCapabilityCache`（Mekanism 自己就是这么做的，见 `TileComponentEjector.capabilityCaches`）；缓存放在 `@Unique` 字段里，BE 失效时清理。
+
+### 4.3 物品注册
+- `DeferredRegister.Items`：`insert_upgrade`（`Item.Properties().stacksTo(1)`），lang + 模型 + 配方（配方先用 `minecraft:crafting_shaped`，材料待定：铁锭 + 漏斗 + 红石，可由用户改）。
+- 创造模式标签页挂到 Mekanism 的标签（`mekanism` 的 creative tab，或自建）。
+
+## 5. 风险 / 已知坑
+
+1. **M1 取消整段方法后必须自己维护 `tickDelay`**，否则 `tickServer` 的 ITEM 分支会因 `tickDelay != 0` 卡住不调用我们（我们自己每 tick 弹，所以置 0 即可）。
+2. **`@ModifyArg` 对 `emit` 的 rate 注入**要确认形参序号（`ChemicalUtil.emit(caches, tank, long)` → index 2）；`ChemicalUtil`/`FluidUtils` 是 Mekanism 内部类，`remap = false`。
+3. **M5/M6 只放行我们的物品**，不要放开 `IUpgradeItem` 判定本身，否则其它模组的"伪升级"也会进槽。
+4. **M7 挂在静态方法上**：handler 必须 `static`，且方法可能被 Mekanism 附属（Mekanism Extras 等）重定向/覆盖——`require = 1` 让失配在启动期炸出来。
+5. **不碰能量**：不要顺手把 `CableUtils.emit` 的 rate 也改了。
+6. **Thermal 参考语义**：TE 的自动输出是"每个输出面独立 + 每周期定量"，本模组按用户要求改成"能弹多少弹多少"，只有"面配置 + 总开关"沿用 Thermal 手感，不要照抄 TE 的限速。
+7. **`applyImplicitComponents`**（3.3）走校验：方块被拆成物品时可能丢我们的升级物品；首次验收若发现，再做 M8。
+8. **Mekanism 附属共存**：`mekanism_extras` / `mekanismsun` / `Applied-Mekanistics` 等若也 mixin `TileComponentEjector`，会出现注入顺序问题；实机 247 模组环境必须复验。
+
+## 6. 验收清单
+
+- [ ] `gradlew build` 通过（含 mixin 类编译）。
+- [ ] dev `runClient`：任意加工机（如富集仓）接箱子，输出槽每 tick 被清空；关掉 GUI 的自动弹出 → 停止。
+- [ ] 流体/化学品：电解分离机/化工厂，输出罐被立即抽走（不再受 config 限速）。
+- [ ] 能量：能量立方/机器的能量输出行为与不装本模组时一致。
+- [ ] 抽入：升级槽放入抽入升级 → 机器从输入面相邻箱子拉料，拉到输入槽满；取出升级 → 停止；重进世界后状态保持。
+- [ ] 实机 AQS 0.2.6：能进世界、能开机器 GUI、无 `crash-reports`；与 Mekanism 附属共存无 `Mixin apply failed`。

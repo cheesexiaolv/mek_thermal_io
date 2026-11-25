@@ -1,0 +1,34 @@
+# eclipse / idea
+bin
+*.launch
+.settings
+.metadata
+.classpath
+.project
+out
+*.ipr
+*.iws
+*.iml
+.idea
+
+# gradle
+build
+.gradle
+
+# 运行期产物（含存档、日志、配置）
+run
+run-data
+logs/
+crash-reports/
+*.log
+.mixin.out/
+
+# 第三方 jar（别人的 mod，不随仓库分发）；取证见 docs/design.md
+libs/*.jar
+!libs/README.txt
+# 自己打的 jar：走 Release / 工作区 jar 目录
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# 临时素材
+.tmp/
