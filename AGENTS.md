@@ -28,6 +28,8 @@
 4. `@Unique` 成员前缀 `mek_thermal_io$`。
 5. 静态目标方法（`TileEntityMekanism.tickServer`）的 handler 必须 `static`。
 6. 取消原方法（cancellable）时要自己维护原方法负责的副作用——已知一项：`TileComponentEjector.outputItems` 末尾的 `tickDelay = 10`。
+7. **新增 mixin 目标类必须同步登记到 `MixinSelfCheck.MIXIN_TARGETS`**：启动期强制加载目标类，注入点失配当场抛出，不等运行期。
+8. `@WrapOperation` 可用（dev 运行内置 MixinExtras 0.5.5），但 `@Redirect` 一律禁用。
 
 ## 4. 不要做的事
 

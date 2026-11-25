@@ -14,7 +14,8 @@
   - `neoforge.mods.toml`：1.21.1 形态（`modLoader`/`loaderVersion`/`license`）+ neoforge/minecraft/**mekanism** 硬依赖 + `[[mixins]]`。
   - `mek_thermal_io.mixins.json`：`package=com.cheesexiaolv.mekthermalio.mixin`，`defaultRequire=1`。
   - `MekThermalIo.java`（`@Mod` 入口）、`mixin/TileComponentEjectorMixin.java`（占位注入，证明命中 `tickServer`）。
-- **已验证**：`gradlew build` 通过，产物 `build/libs/mek_thermal_io-1.21.1-0.1.0.jar`，mixin 配置与 Mekanism 依赖均已进 jar。
+  - `MixinSelfCheck.java`：`FMLCommonSetupEvent` 阶段强制加载三个 mixin 目标类（`Class.forName(..., false, ...)`，不初始化），**注入点失配 → 启动即抛**。新增 mixin 目标必须同步加进它的 `MIXIN_TARGETS`。
+- **已验证**：`gradlew build` 通过，产物 `build/libs/mek_thermal_io-1.21.1-0.1.0.jar`，mixin 配置与 Mekanism 依赖均已进 jar；`runServer` 实跑通过（Mekanism 10.7.19 + 本模组同载，Mixin 0.8.7 / **MixinExtras 0.5.5**，三个目标类加载无 `MixinApplyError`），记录见 `docs/verify.md`。
 
 ## 1. 任务（按顺序，每步可单独构建通过）
 
@@ -67,7 +68,8 @@
 3. mixin 内的 `@Unique` 成员统一 `mek_thermal_io$` 前缀，避免与 Mekanism 及附属撞名。
 4. 不要新增第三方依赖；不要引 Thermal（1.21.1 不存在）。
 5. 资源 id 全部 `mek_thermal_io:` 命名空间；lang key 以 `mek_thermal_io.` 开头。
-6. 不许 `@Redirect`（冲突面最大）：能用 `@Inject` / `@ModifyArg` / `@WrapOperation` 就用。`@WrapOperation` 需要 MixinExtras——NeoForge 1.21.1 是否内置先查，不确定就走 `@Inject`。
+6. 不许 `@Redirect`（冲突面最大）：优先 `@Inject`，其次 `@WrapOperation` / `@ModifyArg`。**`@WrapOperation` 可用**——dev 运行已确认内置 MixinExtras 0.5.5，注入点用 `com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation`，不要额外加依赖。
+7. 新增 mixin 目标类时，同步把类名加进 `MixinSelfCheck.MIXIN_TARGETS`（否则失配只在运行期静默暴露）。
 7. 改完必须让 `gradlew build` 通过再交接；构建不过不算完成。
 
 ## 3. 交接

@@ -17,5 +17,6 @@ public class MekThermalIo {
 
     public MekThermalIo(IEventBus modEventBus) {
         LOGGER.info("{} loaded", MODID);
+        MixinSelfCheck.register(modEventBus);
     }
 }

@@ -43,7 +43,10 @@
 ## 文档
 
 - [`docs/design.md`](docs/design.md)：已核对的 Mekanism 10.7.19.85 内部结构（类/方法/行号）+ 实现方案 + 风险。
+- [`docs/verify.md`](docs/verify.md)：逐轮验证记录（当前 Round 0：骨架/管线/同载启动全绿）。
 - [`PLAN.md`](PLAN.md)：给 codex 的交接清单（任务、文件、验收）。
 - [`AGENTS.md`](AGENTS.md)：本项目硬规则（构建、Mixin 约束、参考资料位置）。
+
+仓库：<https://github.com/cheesexiaolv/mek_thermal_io>（private）
 
 本模组不依赖 Thermal Series —— **Thermal 没有 1.21.1 版本**（Modrinth 最高 1.20.1，仅 Forge），"Thermal 式"指行为参考，源码见工作区 `reference/Thermal-1.19.2`。

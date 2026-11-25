@@ -1,4 +1,4 @@
-# Mek Thermal IO — 设计规格（已定稿 2026-11-13）
+# Mek Thermal IO — 设计规格（已定稿 2026-11-25）
 
 > 结论来源分两类，全文标注：
 > - **直读** = 直接读 Mekanism 10.7.19.85 官方 sources jar（`reference/Mekanism-1.21.1-10.7.19.85/src/`，行号以此为准）；
