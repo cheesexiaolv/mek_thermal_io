@@ -1,5 +1,6 @@
 package com.cheesexiaolv.mekthermalio.mixin;
 
+import com.cheesexiaolv.mekthermalio.config.ModConfig;
 import com.cheesexiaolv.mekthermalio.logic.MachineIoCycle;
 import com.cheesexiaolv.mekthermalio.logic.MachineIoCycle.CycleEjector;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -9,8 +10,11 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import mekanism.api.Action;
+import mekanism.api.AutomationType;
 import mekanism.api.chemical.IChemicalTank;
 import mekanism.api.fluid.IExtendedFluidTank;
+import mekanism.api.inventory.IInventorySlot;
 import mekanism.api.text.EnumColor;
 import mekanism.common.capabilities.Capabilities;
 import mekanism.common.content.network.transmitter.LogisticalTransporterBase;
@@ -26,8 +30,11 @@ import mekanism.common.util.EnumUtils;
 import mekanism.common.util.InventoryUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Containers;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -72,12 +79,19 @@ public abstract class TileComponentEjectorMixin implements CycleEjector {
             require = 1, remap = false)
     private boolean mek_thermal_io$deferUntilAfterProcessing(TileComponentEjector ejector, ConfigInfo info,
             TransmissionType type, Operation<Boolean> original) {
+        if (!ModConfig.thermalEjectEnabled()) {
+            // 关闭覆盖：原版每 tick 的弹出链路原样跑
+            return original.call(ejector, info, type);
+        }
         return !(mek_thermal_io$isTimedType(type) && MachineIoCycle.deferEjection(tile, this))
                 && original.call(ejector, info, type);
     }
 
     @Override
     public void mek_thermal_io$ejectCycle() {
+        if (!ModConfig.thermalEjectEnabled()) {
+            return;
+        }
         Direction facing = tile.facingSupplier.get();
         for (TransmissionType type : EnumUtils.TRANSMISSION_TYPES) {
             if (!mek_thermal_io$isTimedType(type)) {
@@ -101,6 +115,10 @@ public abstract class TileComponentEjectorMixin implements CycleEjector {
 
     @Inject(method = "outputItems", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void mek_thermal_io$outputItems(Direction facing, ConfigInfo info, CallbackInfo ci) {
+        if (!ModConfig.thermalEjectEnabled()) {
+            // 不取消：走 Mekanism 原版 outputItems
+            return;
+        }
         tickDelay = 0;
         ci.cancel();
         ServerLevel level = (ServerLevel) tile.getLevel();
@@ -152,6 +170,10 @@ public abstract class TileComponentEjectorMixin implements CycleEjector {
         if (target == null || source == null) {
             return false;
         }
+        int perSlotLimit = ModConfig.ejectPerSlotLimit();
+        if (perSlotLimit > 0) {
+            return mek_thermal_io$ejectLimited(level, target, slots, perSlotLimit);
+        }
         boolean sent = false;
         for (int pass = 0; pass < MEK_THERMAL_IO_MAX_PASSES_PER_SIDE; pass++) {
             HandlerTransitRequest request = InventoryUtils.getEjectItemMap(source, slots.getSlots());
@@ -176,13 +198,67 @@ public abstract class TileComponentEjectorMixin implements CycleEjector {
         return sent;
     }
 
+    /**
+     * 限流模式：每个输出槽每轮最多搬 {@code limit} 个。
+     *
+     * <p>Mekanism 的 {@code TransitRequest} 是按"物品类型"聚合的（同一物品的多个输出槽会合成一条），
+     * 无法表达"每格上限"，所以这里改走直连插入：逐槽 模拟→插入→执行，循环到本槽额度用完或下游拒收。
+     * 代价是不再经过 Mekanism 运输机的颜色/物流逻辑（{@code CursedTransporterItemHandler}），
+     * 因此该模式默认关闭（{@code ejectPerSlotLimit = 0}）。
+     */
+    @Unique
+    private boolean mek_thermal_io$ejectLimited(ServerLevel level, IItemHandler target, InventorySlotInfo slots, int limit) {
+        boolean sent = false;
+        for (IInventorySlot slot : slots.getSlots()) {
+            int remaining = limit;
+            while (remaining > 0 && !slot.isEmpty()) {
+                ItemStack simulated = slot.extractItem(Math.min(remaining, slot.getCount()), Action.SIMULATE, AutomationType.EXTERNAL);
+                if (simulated.isEmpty()) {
+                    break;
+                }
+                int acceptable = simulated.getCount() - ItemHandlerHelper.insertItem(target, simulated, true).getCount();
+                if (acceptable <= 0) {
+                    break;
+                }
+                ItemStack extracted = slot.extractItem(acceptable, Action.EXECUTE, AutomationType.EXTERNAL);
+                if (extracted.isEmpty()) {
+                    break;
+                }
+                ItemStack remainder = ItemHandlerHelper.insertItem(target, extracted, false);
+                int moved = extracted.getCount() - remainder.getCount();
+                if (moved <= 0) {
+                    // 目标在模拟和实际插入之间变了：放回原槽，避免丢件
+                    ItemStack back = slot.insertItem(extracted, Action.EXECUTE, AutomationType.INTERNAL);
+                    mek_thermal_io$dropOverflow(level, back);
+                    break;
+                }
+                sent = true;
+                remaining -= moved;
+                if (!remainder.isEmpty()) {
+                    ItemStack back = slot.insertItem(remainder, Action.EXECUTE, AutomationType.INTERNAL);
+                    mek_thermal_io$dropOverflow(level, back);
+                    break;
+                }
+            }
+        }
+        return sent;
+    }
+
+    @Unique
+    private void mek_thermal_io$dropOverflow(ServerLevel level, ItemStack stack) {
+        if (!stack.isEmpty()) {
+            Containers.dropItemStack(level, tile.getBlockPos().getX() + 0.5, tile.getBlockPos().getY() + 0.5,
+                    tile.getBlockPos().getZ() + 0.5, stack);
+        }
+    }
+
     @ModifyArg(
             method = "eject",
             at = @At(value = "INVOKE", target = "Lmekanism/common/util/ChemicalUtil;emit(Ljava/util/Collection;Lmekanism/api/chemical/IChemicalTank;J)V"),
             index = 2, require = 1, remap = false
     )
     private long mek_thermal_io$chemicalRate(Collection<?> targets, IChemicalTank tank, long originalRate) {
-        return tank.getStored();
+        return ModConfig.thermalEjectEnabled() ? tank.getStored() : originalRate;
     }
 
     @ModifyArg(
@@ -191,6 +267,6 @@ public abstract class TileComponentEjectorMixin implements CycleEjector {
             index = 2, require = 1, remap = false
     )
     private int mek_thermal_io$fluidRate(Collection<?> targets, IExtendedFluidTank tank, int originalRate) {
-        return tank.getFluidAmount();
+        return ModConfig.thermalEjectEnabled() ? tank.getFluidAmount() : originalRate;
     }
 }

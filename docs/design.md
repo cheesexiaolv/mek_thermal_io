@@ -102,6 +102,20 @@
 - 现在 `Upgrade#getMax()` 与安装闸门都保持 Mekanism 原样；`src` 里不再有 `TileComponentUpgradeMixin`。
 - 前车之鉴（若将来真要做）：**不能直接改 `Upgrade#getMax()`** —— `MekanismUtils.fractionUpgrades`（`common/util/MekanismUtils.java:222-227`）按 `installed / getMax()` 归一化，`getTicksD:327` / `getEnergyPerTick:359` / `getMaxEnergy:392` 全用它；改 `getMax()` 会把每张升级效果砍半，16 张 == 原来 8 张。
 
+### 4.5 配置（COMMON）
+
+配置文件 `config/mek_thermal_io-common.toml`，由 `config/ModConfig`（`ModConfigSpec`）注册：
+
+| 键 | 默认 | 落点 |
+|---|---|---|
+| `idleIntervalTicks` | 20（范围 1..72000） | `MachineIoCycle#transfersDue` 的待机分支 |
+| `thermalEjectEnabled` | true | `TileComponentEjectorMixin` 的 4 个注入点（`isEjecting` 压制、`outputItems` 替换、`eject` 的化学/流体速率） |
+| `ejectPerSlotLimit` | 0（不限，范围 0..1000000） | `TileComponentEjectorMixin#mek_thermal_io$ejectToSide`：`>0` 时走直连插入按格限流 |
+
+- 读取统一走 `ModConfig` 的静态方法，**配置未加载时回退默认值**（mixin 可能早于配置加载，直接 `get()` 会抛 "Cannot get config value before config is loaded"）。
+- `thermalEjectEnabled=false` 只影响 eject 侧，**抽入不受影响**：抽入由机器 tick 驱动（`TileEntityMekanismMixin` + `AutoInsertHandler`），只读 `idleIntervalTicks`。
+- `ejectPerSlotLimit>0` 的直连路径不经过 `TransitRequest`，因此不再走 Mekanism 运输机的颜色/物流逻辑（`CursedTransporterItemHandler`）——这是该选项默认关闭的原因。
+
 ## 5. 风险 / 已知坑
 
 1. **M1 取消整段方法后必须自己维护 `tickDelay`**，否则 `tickServer` 的 ITEM 分支会因 `tickDelay != 0` 卡住不调用我们（我们自己按周期弹，所以置 0 即可）。

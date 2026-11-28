@@ -10,7 +10,7 @@
 | modid | `mek_thermal_io` | 只允许 `[a-z0-9_]`；三处一致（`gradle.properties` / `@Mod` / `neoforge.mods.toml`） |
 | 包名 | `com.cheesexiaolv.mekthermalio` | mixin 包 `...mekthermalio.mixin` |
 | MC / loader | 1.21.1 / NeoForge 21.1.x | 工程钉 `neo_version=21.1.265`；实机 AQS 0.2.6 = 21.1.264 |
-| Mekanism | 10.7.19.85 硬依赖 | `compileOnly` + `runtimeOnly` 同版本；升级 Mekanism 版本前先在实机确认并改 `mekanism_version_range` |
+| Mekanism | 10.7.19.85 硬依赖 | `compileOnly` + `runtimeOnly` 同版本；运行期声明 `[10.7.19,10.8)`；升级 Mekanism 版本前先在实机确认并改 `mekanism_version_range` |
 
 ## 2. 构建
 

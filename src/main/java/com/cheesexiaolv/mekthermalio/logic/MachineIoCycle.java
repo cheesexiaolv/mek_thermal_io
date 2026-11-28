@@ -1,9 +1,9 @@
 package com.cheesexiaolv.mekthermalio.logic;
 
+import com.cheesexiaolv.mekthermalio.config.ModConfig;
 import java.util.ArrayList;
 import java.util.List;
 import mekanism.common.tile.base.TileEntityMekanism;
-import net.minecraft.SharedConstants;
 
 public final class MachineIoCycle {
 
@@ -69,7 +69,7 @@ public final class MachineIoCycle {
      *   <li>加工中：本 tick 只要完成过加工就执行 <b>1 轮</b>（不是按完成次数放大）——
      *       单轮的弹出/抽入本身就是全量操作（输出槽推空、流体/化学品按罐内实际量发出、
      *       输入容器灌满），所以 1 轮已经覆盖本 tick 的全部产出，多轮只是重复扫描。</li>
-     *   <li>待机：每 {@link SharedConstants#TICKS_PER_SECOND}（20 t = 1 s）1 轮，
+     *   <li>待机：每 {@code idleIntervalTicks}（默认 20 t = 1 s，见 {@code ModConfig}）1 轮，
      *       使待机开销比运行时低一个数量级。</li>
      * </ul>
      */
@@ -78,7 +78,7 @@ public final class MachineIoCycle {
             idleTicks = 0;
             return completedCycles > 0 ? 1 : 0;
         }
-        if (++idleTicks == SharedConstants.TICKS_PER_SECOND) {
+        if (++idleTicks >= ModConfig.idleIntervalTicks()) {
             idleTicks = 0;
             return 1;
         }
