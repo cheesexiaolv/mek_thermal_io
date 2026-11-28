@@ -1,5 +1,8 @@
 # Mek Thermal IO
 
+
+**mod主要由deepseek flash与chatgpt sol完成。
+
 把 **Mekanism 机器的抽入 / 弹出**改成 **Thermal 系列（Thermal Expansion）那种"按生产节奏、全量进出"的手感**的 NeoForge 模组。
 
 Mekanism 原版的问题很具体：机器**根本没有主动抽入**（要外接管道），而弹出是固定 10 tick 一次、受 config 速率限制的全量推送。这个模组把这两件事都换掉——**弹出覆盖原版**，**抽入变成一个可插拔的原生升级**。
