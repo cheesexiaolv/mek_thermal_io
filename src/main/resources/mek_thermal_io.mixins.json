@@ -4,7 +4,13 @@
   "package": "com.cheesexiaolv.mekthermalio.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "TileComponentEjectorMixin"
+    "TileComponentEjectorMixin",
+    "UpgradeMixin",
+    "UpgradeUtilsMixin",
+    "TileEntityMekanismMixin",
+    "CachedRecipeMixin",
+    "TileEntityFormulaicAssemblicatorMixin",
+    "TileEntityOredictionificatorMixin"
   ],
   "client": [],
   "server": [],

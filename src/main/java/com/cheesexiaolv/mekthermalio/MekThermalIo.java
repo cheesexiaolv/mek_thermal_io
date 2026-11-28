@@ -1,8 +1,11 @@
 package com.cheesexiaolv.mekthermalio;
 
+import com.cheesexiaolv.mekthermalio.registry.ModItems;
 import com.mojang.logging.LogUtils;
+import mekanism.common.registries.MekanismCreativeTabs;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import org.slf4j.Logger;
 
 /**
@@ -17,6 +20,14 @@ public class MekThermalIo {
 
     public MekThermalIo(IEventBus modEventBus) {
         LOGGER.info("{} loaded", MODID);
+        ModItems.ITEMS.register(modEventBus);
+        modEventBus.addListener(BuildCreativeModeTabContentsEvent.class, MekThermalIo::addCreativeTabItems);
         MixinSelfCheck.register(modEventBus);
+    }
+
+    private static void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {
+        if (event.getTabKey().equals(MekanismCreativeTabs.MEKANISM.getKey())) {
+            event.accept(ModItems.INSERT_UPGRADE.get());
+        }
     }
 }

@@ -18,6 +18,7 @@
 - JDK 21：`C:/Program Files/Microsoft/jdk-21.0.9.10-hotspot`（已写进 `org.gradle.java.installations.paths`）。本机 foojay 联网不可靠，别依赖自动下载。
 - 依赖源：`mavenCentral()` + `https://modmaven.dev/`（Mekanism）。`maven.neoforged.net` 本机常不可达，必要时 `--offline`（21.1.265 已在缓存）。
 - 产物命名：`mek_thermal_io-1.21.1-<ver>.jar`（`archivesName` 已配置）。
+- dev 运行环境（`runtimeOnly`，不打包）：JEI 19.57.0.450 / Jade 15.10.6 / mekmm 1.4.2 走 maven；`mekanism_extras` 1.4.2、IMBlocker 5.6.2.1(neoforge)、MekanismGenerators 10.7.19、spark 1.10.124、Observable 5.4.4、Architectury 13.0.11、KotlinForForge 5.12.0 走 `libs/*.jar`（清单与 sha256 见 `libs/README.txt`；`libs/*.jar` 不入库，新克隆按 README 下载）。注：Observable 是 Kotlin 写的，缺 KotlinForForge 会 `NoClassDefFoundError: kotlin/enums/EnumEntriesKt`。
 - 不要改 `build.gradle` / `gradle.properties` / `neoforge.mods.toml` 的版本与依赖，除非同步更新本节与 `docs/design.md`。
 
 ## 3. Mixin 规则

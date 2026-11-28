@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "mek_thermal_io:item/insert_upgrade"
+  }
+}

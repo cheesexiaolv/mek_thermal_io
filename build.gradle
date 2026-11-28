@@ -25,6 +25,19 @@ repositories {
             includeGroup 'mekanism'
         }
     }
+    // JEI
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com'
+    }
+    // Jade / IMBlocker / Mekanism: MoreMachine
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
 }
 
 neoForge {
@@ -54,6 +67,25 @@ dependencies {
     // 版本必须与实机一致（AQS 0.2.6 = 10.7.19.85）。
     compileOnly "mekanism:Mekanism:${mekanism_version}"
     runtimeOnly "mekanism:Mekanism:${mekanism_version}"
+
+    // ---- 开发期运行环境（只在 dev run 生效，不进交付 jar；版本对齐实机 AQS 0.2.6）----
+    runtimeOnly "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
+    runtimeOnly "maven.modrinth:jade:${jade_version}"
+    runtimeOnly "maven.modrinth:mekanismmoremachine:${mekmm_version}"
+    // mekanism_extras 的 mixin 目标里有 MekanismGenerators 的类，实机也装了它
+    runtimeOnly files("libs/MekanismGenerators-${mekanism_version}.jar")
+    // 没有公开 maven / 同版本多文件（fabric+neoforge）拿不准的 / 本机代理常关的，
+    // 一律用 libs/ 里的实机 jar；sha256 与来源见 libs/README.txt
+    ['mekanism_extras-' + mekanism_extras_version, 'IMBlocker-5.6.2.1-neoforge+1.20.6-1.21.8',
+     'spark-' + spark_version, 'observable-5.4.4', 'architectury-13.0.11-neoforge',
+     'kotlinforforge-5.12.0-all'].each { name ->
+        def jar = file("libs/${name}.jar")
+        if (jar.exists()) {
+            runtimeOnly files(jar)
+        } else {
+            logger.warn("[mek_thermal_io] 缺少 ${jar}，dev 环境将缺少这个 mod（见 libs/README.txt）")
+        }
+    }
 }
 
 // runData 输出挂进资源源集，随 jar 打包（勿手动改 generated 文件）。

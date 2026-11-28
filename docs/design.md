@@ -69,40 +69,42 @@
 ### 3.5 面配置
 `TileComponentConfig` / `ConfigInfo` / `DataType`（`mekanism/common/tile/component/config/`）：`DataType.canOutput()` / `canInput()`；`ConfigInfo.getSlotInfo(DataType.INPUT)` → `InventorySlotInfo.getSlots()` = 机器输入槽。
 
-## 4. 实现方案
+## 4. 实现方案（与当前源码一致，2026-11-28 核对）
 
-### 4.1 弹出（覆盖原版）
-| # | 目标 | 注入方式 | 行为 |
-|---|---|---|---|
-| M1 | `TileComponentEjector#outputItems(Direction, ConfigInfo)` | `@Inject(HEAD, cancellable=true)`，取消原版 | 自实现：每 tick 把输出槽物品推满所有输出面；按面轮转（记住上次起始面，避免总是第一个面吃满）；尊重 `strictInput`（推断：不需要，见 3.2 末）与槽位 `isItemValid` |
-| M2 | `TileComponentEjector#eject` 内 `ChemicalUtil.emit(...)` 的 rate 实参 | `@ModifyArg`（index 2） | 换成罐内存量（`tank.getStored()`），即"能弹多少弹多少" |
-| M3 | 同方法内 `FluidUtils.emit(...)` 的 rate 实参 | `@ModifyArg`（index 2） | 换成 `tank.getFluidAmount()` |
-| M4 | 能量 `CableUtils.emit(...)` | **不动** | 用户要求 |
+### 4.1 弹出 / 抽入的节奏：按运行周期，而非每 tick
+核心：`logic/MachineIoCycle`（每台机器一个），按"加工完成一次"计数；加工中不动，周期结束时统一 IO。
 
-注意：M1 取消 `outputItems` 后，Mekanism 自己不再写 `tickDelay = 10`；而我们每 tick 都要弹，所以**必须保证 `tickDelay` 保持 0**（`@Shadow` 字段可写，或 M1 中置 0）。
+| 组件 | 位置 | 作用 |
+|---|---|---|
+| 周期窗口 | `TileEntityMekanismMixin#mek_thermal_io$runAndTransfer`（`@WrapOperation` 包 `onUpdateServer()`） | 每 tick 开窗（`beginTick`）→ 跑原 tick → 收尾按 `transfersDue()` 次数执行 `eject()` + 抽入 |
+| 完成计数 | `CachedRecipeMixin`（`recordProcessing` / `recordCompletion`）、`TileEntityFormulaicAssemblicatorMixin`、`TileEntityOredictionificatorMixin` | 记录本次 tick 是否在加工、完成了几次 |
+| 节奏 | `MachineIoCycle#transfersDue()` | 加工中：本 tick 完成过加工就 **1 轮**（不再按完成次数放大，因为单轮本身是全量）；空闲：每 20 tick 1 轮 |
+| 退出原节奏 | `TileComponentEjectorMixin#mek_thermal_io$deferUntilAfterProcessing`（`@WrapOperation` 包 `isEjecting`） | 物品/流体/化学品在窗口内被压制，交给周期末统一弹；能量不在 timed 类型里 ⇒ **保持原版每 tick 行为** |
+| 实际弹出 | `TileComponentEjectorMixin#mek_thermal_io$ejectCycle()` → 原 `outputItems` / `eject` | 物品：HEAD 取消原版后自实现，面轮转、**多趟重建请求**直到推空（Mekanism 的 `BasicInventorySlot#extractItem` 单次返回被夹到 `getMaxStackSize()`，一趟最多 64/格，所以必须多趟）；流体/化学品：`@ModifyArg` 把 `emit` 的 rate 换成罐内实际量 |
 
-### 4.2 抽入（新增「抽入升级」）
-| # | 目标 | 注入方式 | 行为 |
-|---|---|---|---|
-| M5 | `UpgradeInventorySlot#input` 的 `canInsert`（`new UpgradeInventorySlot(...)` 第 2 实参） | `@ModifyArg` | OR 上 `stack.is(MOD_ITEMS.INSERT_UPGRADE)` |
-| M6 | `UpgradeInventorySlot` 私有构造第 3 实参（validator） | `@ModifyArg` | 同上（否则 GUI 手动放入被拒） |
-| M7 | `TileEntityMekanism.tickServer`（静态）HEAD | `@Inject`（handler 必须 static） | 若 `tile.getComponent().getUpgradeSlot().getStack()` 是我们的物品 → 抽入 |
-| M8（备选） | `TileComponentUpgrade#applyImplicitComponents` 的 `setStack` | 必要时 `@ModifyArg` | 防止"方块物品形态"丢升级物品（先不做，验收时确认是否触发） |
+- 周期跟随**实际配方耗时**：200t 的配方加速到 20t，就是 20t 弹一次。
+- "至少弹出本次产出"由"周期完成即触发 + 一次推空"共同保证；未加工时也不会永久堵着（1 秒一次兜底）。
 
-抽入逻辑（M7 内）：
-1. `tile instanceof ISideConfiguration` 取 `config`；`config.getConfig(TransmissionType.ITEM)` 为 null → 跳过。
-2. 输入面 = `ConfigInfo` 中 `DataType` 满足 `canInput()` 的面（`getSideConfig()` 遍历 + `RelativeSide.getDirection(facing)`）。
-3. 每面取邻接 `IItemHandler`（`level.getCapability(Capabilities.ItemHandler.BLOCK, pos.relative(side), side.getOpposite())`）。
-4. 目标槽 = `configInfo.getSlotInfo(DataType.INPUT)` 的 `InventorySlotInfo.getSlots()`（排除输出槽）；对每个源槽 `extractItem(..., SIMULATE)` → 目标槽 `insertItem(..., EXECUTE, AutomationType.INTERNAL)`，循环直到灌满或源空。
-5. 性能：按面缓存 `BlockCapabilityCache`（Mekanism 自己就是这么做的，见 `TileComponentEjector.capabilityCaches`）；缓存放在 `@Unique` 字段里，BE 失效时清理。
+### 4.2 抽入升级：作为真实的 Mekanism 升级类型
+- `UpgradeMixin`：`@Inject(method="<clinit>", at=TAIL, order=1100)` + `@Invoker("<init>")` 向 `mekanism.api.Upgrade` **追加常量** `MEK_THERMAL_IO_INSERTION`（max=1），随后重建 `$VALUES` / `CODEC` / `BY_ID` / `STREAM_CODEC`。
+  - 追加在原生常量**之后** ⇒ 原生 7 个常量的 ordinal 不变，旧存档/旧数据不串位。
+- `ItemInsertUpgrade extends mekanism.common.item.ItemUpgrade`（`getUpgradeType` = 我们的常量）⇒ 升级槽校验、消耗、GUI 行、卸载全走 Mekanism 原生路径，**不需要再改 `UpgradeInventorySlot`**。
+- `UpgradeUtilsMixin#getItem`：卸载/掉落时把该常量映射回 `mek_thermal_io:insert_upgrade`。
+- `TileEntityMekanismMixin#getSupportedUpgrade`：机器若在物品/流体/化学品三类里有输入容器，则把我们的常量加进 supported 集合（`AutoInsertHandler.withInsertionSupport` 动态包装，避免在升级组件构造期取不到 config）。
+- `AutoInsertHandler`：`isUpgradeInstalled(INSERTION)` 判定；按 `DataType.INPUT*` / `INPUT_OUTPUT` 面，从相邻 `IItemHandler` / `IFluidHandler` / `IChemicalHandler` 拉满输入容器；能力缓存按面复用。
 
 ### 4.3 物品注册
-- `DeferredRegister.Items`：`insert_upgrade`（`Item.Properties().stacksTo(1)`），lang + 模型 + 配方（配方先用 `minecraft:crafting_shaped`，材料待定：铁锭 + 漏斗 + 红石，可由用户改）。
+- `DeferredRegister.Items`：`insert_upgrade`（`Item.Properties().stacksTo(1)`），lang + 模型 + 配方（`minecraft:crafting_shaped`）。
 - 创造模式标签页挂到 Mekanism 的标签（`mekanism` 的 creative tab，或自建）。
+
+### 4.4 原版升级上限：**不介入**（2026-11-28 决定）
+- 曾有一版把 SPEED / ENERGY / CHEMICAL 的单机可装张数从 8 放宽到 16（`@WrapOperation` 拦 `TileComponentUpgrade#addUpgrades` 内的 `Upgrade#getMax()`），**已删除**：这属于整合包的平衡决策，本模组不应内置。
+- 现在 `Upgrade#getMax()` 与安装闸门都保持 Mekanism 原样；`src` 里不再有 `TileComponentUpgradeMixin`。
+- 前车之鉴（若将来真要做）：**不能直接改 `Upgrade#getMax()`** —— `MekanismUtils.fractionUpgrades`（`common/util/MekanismUtils.java:222-227`）按 `installed / getMax()` 归一化，`getTicksD:327` / `getEnergyPerTick:359` / `getMaxEnergy:392` 全用它；改 `getMax()` 会把每张升级效果砍半，16 张 == 原来 8 张。
 
 ## 5. 风险 / 已知坑
 
-1. **M1 取消整段方法后必须自己维护 `tickDelay`**，否则 `tickServer` 的 ITEM 分支会因 `tickDelay != 0` 卡住不调用我们（我们自己每 tick 弹，所以置 0 即可）。
+1. **M1 取消整段方法后必须自己维护 `tickDelay`**，否则 `tickServer` 的 ITEM 分支会因 `tickDelay != 0` 卡住不调用我们（我们自己按周期弹，所以置 0 即可）。
 2. **`@ModifyArg` 对 `emit` 的 rate 注入**要确认形参序号（`ChemicalUtil.emit(caches, tank, long)` → index 2）；`ChemicalUtil`/`FluidUtils` 是 Mekanism 内部类，`remap = false`。
 3. **M5/M6 只放行我们的物品**，不要放开 `IUpgradeItem` 判定本身，否则其它模组的"伪升级"也会进槽。
 4. **M7 挂在静态方法上**：handler 必须 `static`，且方法可能被 Mekanism 附属（Mekanism Extras 等）重定向/覆盖——`require = 1` 让失配在启动期炸出来。

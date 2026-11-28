@@ -16,12 +16,18 @@ import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 public final class MixinSelfCheck {
 
     private static final String[] MIXIN_TARGETS = {
-            // 自动弹出组件（物品 outputItems / 流体+化学品 eject 的 rate）
+            // 自动弹出组件（outputItems 替换 + 流体/化学品 emit 放开 + 按周期弹出钩子）
             "mekanism.common.tile.component.TileComponentEjector",
-            // 升级槽校验（放行「抽入升级」）
-            "mekanism.common.inventory.slot.UpgradeInventorySlot",
-            // 机器统一 server tick（抽入入口）
+            // 自建升级类型（向 Upgrade 枚举追加 INSERTION）
+            "mekanism.api.Upgrade",
+            // 卸载时把 INSERTION 换回我们的物品
+            "mekanism.common.util.UpgradeUtils",
+            // 机器统一 server tick（周期驱动入口）
             "mekanism.common.tile.base.TileEntityMekanism",
+            // 周期检测：缓存配方 / 公式装配机 / 矿石词典机
+            "mekanism.api.recipes.cache.CachedRecipe",
+            "mekanism.common.tile.machine.TileEntityFormulaicAssemblicator",
+            "mekanism.common.tile.machine.TileEntityOredictionificator",
     };
 
     private MixinSelfCheck() {
