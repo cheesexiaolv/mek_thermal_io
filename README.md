@@ -1,7 +1,6 @@
 # Mek Thermal IO
 
-
-**mod主要由deepseek flash与chatgpt sol完成。
+> 本模组主要由 **DeepSeek Flash** 与 **ChatGPT Sol** 完成；构建、实机验证与仓库维护由 cheesexiaolv 负责。
 
 把 **Mekanism 机器的抽入 / 弹出**改成 **Thermal 系列（Thermal Expansion）那种"按生产节奏、全量进出"的手感**的 NeoForge 模组。
 
@@ -127,4 +126,4 @@ Mekanism 原版的问题很具体：机器**根本没有主动抽入**（要外�
 
 ## 许可
 
-All Rights Reserved（见 `neoforge.mods.toml`）。
+[LGPL-3.0](LICENSE)（与工作区其它模组一致）。可以自由使用、修改、随整合包分发；分发修改版时请同样以 LGPL-3.0 开源你的改动。
