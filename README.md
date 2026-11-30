@@ -2,6 +2,9 @@
 
 > 本模组主要由 **DeepSeek Flash** 与 **ChatGPT Sol** 完成；构建、实机验证与仓库维护由本人负责。
 
+[![CurseForge](https://img.shields.io/badge/CurseForge-Mek_Thermal_IO-F16436)](https://www.curseforge.com/minecraft/mc-mods/mek-thermal-io)
+[![License](https://img.shields.io/badge/license-LGPL--3.0-blue)](LICENSE)
+
 把 **Mekanism 机器的抽入 / 弹出**改成 **Thermal 系列那种"按生产节奏、全量进出"** 的 NeoForge 模组。
 
 Mekanism 原版机器**没有主动抽入**（要外接管道），弹出则是固定 10 tick 一次、受 config 速率限制。本模组把这两件事都换掉：**弹出覆盖原版**，**抽入变成一个可插拔的原生升级**。
@@ -77,6 +80,8 @@ Mekanism 原版机器**没有主动抽入**（要外接管道），弹出则是�
 已验证：Mekanism 10.7.19.85 + NeoForge 21.1.264 / 21.1.265，单独与多模组环境均可启动并工作。
 
 ## 构建与安装
+
+**下载**：<https://www.curseforge.com/minecraft/mc-mods/mek-thermal-io>（也可直接构建）
 
 ```bash
 ./gradlew build     # 产物 build/libs/mek_thermal_io-1.21.1-<ver>.jar
