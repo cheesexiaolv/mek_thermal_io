@@ -1,5 +1,5 @@
 {
   "item.mek_thermal_io.insert_upgrade": "抽入升级",
-  "upgrade.mek_thermal_io.insertion": "抽入",
+  "mek_thermal_io.upgrade.insertion": "抽入",
   "tooltip.mek_thermal_io.insert_upgrade": "安装后，从对应的输入面自动抽入物品、流体和化学品。"
 }

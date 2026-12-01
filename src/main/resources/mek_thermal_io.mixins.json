@@ -2,15 +2,14 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.cheesexiaolv.mekthermalio.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "mek_thermal_io.refmap.json",
   "mixins": [
     "TileComponentEjectorMixin",
     "UpgradeMixin",
     "UpgradeUtilsMixin",
     "TileEntityMekanismMixin",
-    "CachedRecipeMixin",
-    "TileEntityFormulaicAssemblicatorMixin",
-    "TileEntityOredictionificatorMixin"
+    "CachedRecipeMixin"
   ],
   "client": [],
   "server": [],

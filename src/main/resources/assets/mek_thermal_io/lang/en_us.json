@@ -1,5 +1,5 @@
 {
-  "item.mek_thermal_io.insert_upgrade": "Insertion Upgrade",
-  "upgrade.mek_thermal_io.insertion": "Insertion",
-  "tooltip.mek_thermal_io.insert_upgrade": "Automatically pulls items, fluids, and chemicals from their configured input sides."
+  "item.mek_thermal_io.insert_upgrade": "Insert Upgrade",
+  "mek_thermal_io.upgrade.insertion": "Insertion",
+  "tooltip.mek_thermal_io.insert_upgrade": "Pulls items, fluids and chemicals from the configured input sides."
 }

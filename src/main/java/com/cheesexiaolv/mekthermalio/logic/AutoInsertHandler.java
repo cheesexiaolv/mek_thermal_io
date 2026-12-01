@@ -1,32 +1,21 @@
 package com.cheesexiaolv.mekthermalio.logic;
 
-import com.cheesexiaolv.mekthermalio.MekThermalIo;
 import com.cheesexiaolv.mekthermalio.registry.ModUpgrades;
 import java.util.AbstractSet;
-import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 import mekanism.api.Action;
 import mekanism.api.AutomationType;
-import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
-import mekanism.api.chemical.ChemicalStack;
-import mekanism.api.chemical.IChemicalHandler;
-import mekanism.api.chemical.IChemicalTank;
 import mekanism.api.fluid.IExtendedFluidTank;
 import mekanism.api.inventory.IInventorySlot;
-import mekanism.common.capabilities.Capabilities;
-import mekanism.common.capabilities.IMultiTypeCapability;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.tile.base.TileEntityMekanism;
 import mekanism.common.tile.component.TileComponentConfig;
 import mekanism.common.tile.component.TileComponentUpgrade;
 import mekanism.common.tile.component.config.ConfigInfo;
 import mekanism.common.tile.component.config.DataType;
-import mekanism.common.tile.component.config.slot.ChemicalSlotInfo;
 import mekanism.common.tile.component.config.slot.FluidSlotInfo;
 import mekanism.common.tile.component.config.slot.ISlotInfo;
 import mekanism.common.tile.component.config.slot.InventorySlotInfo;
@@ -34,25 +23,28 @@ import mekanism.common.tile.interfaces.ISideConfiguration;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.capabilities.BlockCapabilityCache;
-import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.items.IItemHandler;
 
+/**
+ * 1.20.1 / Mekanism 10.4 的抽入：从配置为 INPUT / INPUT_OUTPUT 的面，把相邻容器的
+ * 物品与流体拉进机器对应的输入槽 / 输入罐。
+ *
+ * <p>化学品（气体等）在 1.20.1 走不同的 Forge capability，留待下一步补齐；
+ * 当前版本覆盖物品与流体。
+ */
 public final class AutoInsertHandler {
 
-    private static final List<TransmissionType> PULL_TYPES = List.of(
-            TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL);
-    private static final List<DataType> INPUT_TYPES = List.of(DataType.INPUT, DataType.INPUT_1, DataType.INPUT_2);
+    private static final List<TransmissionType> PULL_TYPES =
+            List.of(TransmissionType.ITEM, TransmissionType.FLUID);
+    private static final List<DataType> INPUT_TYPES = List.of(DataType.INPUT, DataType.INPUT_OUTPUT);
 
     private final ServerLevel level;
     private final BlockPos machinePos;
-    private final Map<Direction, BlockCapabilityCache<IItemHandler, Direction>> itemSources = new EnumMap<>(Direction.class);
-    private final Map<Direction, BlockCapabilityCache<IFluidHandler, Direction>> fluidSources = new EnumMap<>(Direction.class);
-    private final Map<Direction, BlockCapabilityCache<IChemicalHandler, Direction>> chemicalSources = new EnumMap<>(Direction.class);
 
     public AutoInsertHandler(ServerLevel level, BlockPos machinePos) {
         this.level = level;
@@ -64,191 +56,142 @@ public final class AutoInsertHandler {
         return upgrades != null && upgrades.isUpgradeInstalled(ModUpgrades.INSERTION);
     }
 
-    public static Set<Upgrade> withInsertionSupport(ISideConfiguration machine, Set<Upgrade> original) {
-        // The upgrade component captures the set before subclasses finish setting up their sides and slots.
-        return new AbstractSet<>() {
-            private boolean hasInsertionSupport() {
-                TileComponentConfig config = machine.getConfig();
-                if (config != null) {
-                    for (TransmissionType type : PULL_TYPES) {
-                        ConfigInfo info = config.getConfig(type);
-                        if (info != null) {
-                            for (DataType input : INPUT_TYPES) {
-                                if (!getInputContainers(info.getSlotInfo(input)).isEmpty()) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-                return false;
-            }
-
-            @Override
-            public boolean contains(Object upgrade) {
-                return original.contains(upgrade) || upgrade == ModUpgrades.INSERTION && hasInsertionSupport();
-            }
-
-            @Override
-            public Iterator<Upgrade> iterator() {
-                Stream<Upgrade> upgrades = original.stream();
-                if (hasInsertionSupport() && !original.contains(ModUpgrades.INSERTION)) {
-                    upgrades = Stream.concat(upgrades, Stream.of(ModUpgrades.INSERTION));
-                }
-                return upgrades.iterator();
-            }
-
-            @Override
-            public int size() {
-                return original.size() + (hasInsertionSupport() && !original.contains(ModUpgrades.INSERTION) ? 1 : 0);
-            }
-        };
-    }
-
-    private static List<?> getInputContainers(ISlotInfo info) {
-        if (info == null || !info.canInput()) {
-            return List.of();
+    /** 机器是否在物品/流体里有输入容器（决定它是否“支持”抽入升级）。 */
+    public static boolean supportsInsertion(ISideConfiguration machine) {
+        TileComponentConfig config = machine.getConfig();
+        if (config == null) {
+            return false;
         }
-        return switch (info) {
-            case InventorySlotInfo slots -> slots.getSlots();
-            case FluidSlotInfo slots -> slots.getTanks();
-            case ChemicalSlotInfo slots -> slots.getTanks();
-            default -> List.of();
-        };
-    }
-
-    private static boolean isInputContainer(ConfigInfo config, Object target) {
-        for (DataType input : INPUT_TYPES) {
-            if (getInputContainers(config.getSlotInfo(input)).contains(target)) {
-                return true;
+        for (TransmissionType type : PULL_TYPES) {
+            ConfigInfo info = config.getConfig(type);
+            if (info == null) {
+                continue;
+            }
+            for (DataType dataType : INPUT_TYPES) {
+                if (inputContainers(info, dataType) != null) {
+                    return true;
+                }
             }
         }
         return false;
     }
 
+    public static ISlotInfo inputContainers(ConfigInfo info, DataType dataType) {
+        ISlotInfo slotInfo = info.getSlotInfo(dataType);
+        if (slotInfo instanceof InventorySlotInfo inventory && !inventory.getSlots().isEmpty() && inventory.canInput()) {
+            return inventory;
+        }
+        if (slotInfo instanceof FluidSlotInfo fluid && !fluid.getTanks().isEmpty() && fluid.canInput()) {
+            return fluid;
+        }
+        return null;
+    }
+
+    public static Set<Upgrade> withInsertionSupport(ISideConfiguration machine, Set<Upgrade> original) {
+        return new AbstractSet<>() {
+            @Override
+            public boolean contains(Object o) {
+                if (o == ModUpgrades.INSERTION) {
+                    return supportsInsertion(machine);
+                }
+                return original.contains(o);
+            }
+
+            @Override
+            public Iterator<Upgrade> iterator() {
+                return original.iterator();
+            }
+
+            @Override
+            public int size() {
+                return original.size() + (supportsInsertion(machine) ? 1 : 0);
+            }
+        };
+    }
+
     public void pull(TileEntityMekanism tile) {
-        if (!(tile instanceof ISideConfiguration machine) || machine.getConfig() == null) {
+        ISideConfiguration machine = (ISideConfiguration) tile;
+        TileComponentConfig config = machine.getConfig();
+        if (config == null) {
             return;
         }
-        Direction facing = machine.getDirection();
-        TileComponentConfig config = machine.getConfig();
         for (TransmissionType type : PULL_TYPES) {
             ConfigInfo info = config.getConfig(type);
-            if (info != null) {
-                pullFromSides(info, facing);
-            }
-        }
-    }
-
-    private void pullFromSides(ConfigInfo config, Direction facing) {
-        for (Map.Entry<RelativeSide, DataType> entry : config.getSideConfig()) {
-            DataType mode = entry.getValue();
-            if (!INPUT_TYPES.contains(mode) && mode != DataType.INPUT_OUTPUT) {
+            if (info == null) {
                 continue;
             }
-            Direction side = entry.getKey().getDirection(facing);
-            for (Object target : getInputContainers(config.getSlotInfo(mode))) {
-                // The combined mode also exposes outputs. Only pull into containers registered as inputs.
-                if (mode == DataType.INPUT_OUTPUT && !isInputContainer(config, target)) {
+            for (DataType dataType : INPUT_TYPES) {
+                ISlotInfo slotInfo = inputContainers(info, dataType);
+                if (slotInfo == null) {
                     continue;
                 }
-                switch (target) {
-                    case IInventorySlot slot when slot.isEmpty() || slot.getCount() < slot.getLimit(slot.getStack()) -> {
-                        IItemHandler source = getSource(itemSources, Capabilities.ITEM, side);
-                        if (source != null) {
-                            fillSlot(slot, source, machinePos.relative(side));
-                        }
-                    }
-                    case IExtendedFluidTank tank when tank.getNeeded() > 0 -> {
-                        IFluidHandler source = getSource(fluidSources, Capabilities.FLUID, side);
-                        if (source != null) {
-                            fillFluidTank(tank, source);
-                        }
-                    }
-                    case IChemicalTank tank when tank.getNeeded() > 0 -> {
-                        IChemicalHandler source = getSource(chemicalSources, Capabilities.CHEMICAL, side);
-                        if (source != null) {
-                            fillChemicalTank(tank, source);
-                        }
-                    }
-                    default -> {
+                for (Direction side : info.getSidesForData(dataType)) {
+                    if (type == TransmissionType.ITEM && slotInfo instanceof InventorySlotInfo slots) {
+                        fillItems(slots, side);
+                    } else if (type == TransmissionType.FLUID && slotInfo instanceof FluidSlotInfo tanks) {
+                        fillFluids(tanks, side);
                     }
                 }
             }
         }
     }
 
-    private <H> H getSource(Map<Direction, BlockCapabilityCache<H, Direction>> caches,
-            IMultiTypeCapability<H, ?> capability, Direction side) {
-        return caches.computeIfAbsent(side, direction -> capability.createCache(
-                level, machinePos.relative(direction), direction.getOpposite())).getCapability();
-    }
-
-    private void fillFluidTank(IExtendedFluidTank target, IFluidHandler source) {
-        for (int tank = 0; tank < source.getTanks() && target.getNeeded() > 0; tank++) {
-            FluidStack contained = source.getFluidInTank(tank);
-            if (contained.isEmpty()) {
+    private void fillItems(InventorySlotInfo targets, Direction side) {
+        BlockEntity neighbour = level.getBlockEntity(machinePos.relative(side));
+        if (neighbour == null) {
+            return;
+        }
+        IItemHandler source = neighbour.getCapability(ForgeCapabilities.ITEM_HANDLER, side.getOpposite())
+                .resolve().orElse(null);
+        if (source == null) {
+            return;
+        }
+        for (int i = 0; i < source.getSlots(); i++) {
+            ItemStack available = source.extractItem(i, Integer.MAX_VALUE, true);
+            if (available.isEmpty()) {
                 continue;
             }
-            FluidStack offered = source.drain(contained.copyWithAmount(target.getNeeded()), FluidAction.SIMULATE);
-            if (!offered.isEmpty()) {
-                int accepted = offered.getAmount() - target.insert(offered, Action.SIMULATE, AutomationType.EXTERNAL).getAmount();
-                if (accepted > 0) {
-                    FluidStack extracted = source.drain(offered.copyWithAmount(accepted), FluidAction.EXECUTE);
-                    FluidStack rest = target.insert(extracted, Action.EXECUTE, AutomationType.EXTERNAL);
-                    if (!rest.isEmpty() && source.fill(rest, FluidAction.EXECUTE) != rest.getAmount()) {
-                        MekThermalIo.LOGGER.warn("Fluid handler could not take back a rejected pull at {}", machinePos);
-                    }
+            ItemStack remaining = available;
+            for (IInventorySlot slot : targets.getSlots()) {
+                if (remaining.isEmpty()) {
+                    break;
                 }
+                remaining = slot.insertItem(remaining, Action.EXECUTE, AutomationType.EXTERNAL);
+            }
+            int moved = available.getCount() - remaining.getCount();
+            if (moved > 0) {
+                source.extractItem(i, moved, false);
             }
         }
     }
 
-    private void fillChemicalTank(IChemicalTank target, IChemicalHandler source) {
-        for (int tank = 0; tank < source.getChemicalTanks() && target.getNeeded() > 0; tank++) {
-            ChemicalStack contained = source.getChemicalInTank(tank);
-            if (contained.isEmpty()) {
+    private void fillFluids(FluidSlotInfo targets, Direction side) {
+        BlockEntity neighbour = level.getBlockEntity(machinePos.relative(side));
+        if (neighbour == null) {
+            return;
+        }
+        IFluidHandler source = neighbour.getCapability(ForgeCapabilities.FLUID_HANDLER, side.getOpposite())
+                .resolve().orElse(null);
+        if (source == null) {
+            return;
+        }
+        for (int i = 0; i < source.getTanks(); i++) {
+            FluidStack available = source.drain(source.getTankCapacity(i), IFluidHandler.FluidAction.SIMULATE);
+            if (available == null || available.isEmpty()) {
                 continue;
             }
-            ChemicalStack offered = source.extractChemical(contained.copyWithAmount(target.getNeeded()), Action.SIMULATE);
-            if (!offered.isEmpty()) {
-                long accepted = offered.getAmount() - target.insert(offered, Action.SIMULATE, AutomationType.EXTERNAL).getAmount();
-                if (accepted > 0) {
-                    ChemicalStack extracted = source.extractChemical(offered.copyWithAmount(accepted), Action.EXECUTE);
-                    ChemicalStack rest = target.insert(extracted, Action.EXECUTE, AutomationType.EXTERNAL);
-                    if (!rest.isEmpty() && !source.insertChemical(rest, Action.EXECUTE).isEmpty()) {
-                        MekThermalIo.LOGGER.warn("Chemical handler could not take back a rejected pull at {}", machinePos);
-                    }
+            int remaining = available.getAmount();
+            for (IExtendedFluidTank tank : targets.getTanks()) {
+                if (remaining <= 0) {
+                    break;
                 }
+                FluidStack offered = new FluidStack(available.getFluid(), remaining);
+                FluidStack rest = tank.insert(offered, Action.EXECUTE, AutomationType.EXTERNAL);
+                remaining = rest == null ? 0 : rest.getAmount();
             }
-        }
-    }
-
-    private void fillSlot(IInventorySlot target, IItemHandler source, BlockPos sourcePos) {
-        for (int sourceSlot = 0; sourceSlot < source.getSlots(); sourceSlot++) {
-            while (target.isEmpty() || target.getCount() < target.getLimit(target.getStack())) {
-                ItemStack offered = source.extractItem(sourceSlot, Integer.MAX_VALUE, true);
-                if (offered.isEmpty()) {
-                    break;
-                }
-                int accepted = offered.getCount() - target.insertItem(offered, Action.SIMULATE, AutomationType.INTERNAL).getCount();
-                if (accepted <= 0) {
-                    break;
-                }
-                ItemStack extracted = source.extractItem(sourceSlot, accepted, false);
-                if (extracted.isEmpty()) {
-                    break;
-                }
-                ItemStack remainder = target.insertItem(extracted, Action.EXECUTE, AutomationType.INTERNAL);
-                if (!remainder.isEmpty()) {
-                    // A handler can change what it offers between simulation and extraction.
-                    ItemStack returned = source.insertItem(sourceSlot, remainder, false);
-                    if (!returned.isEmpty()) {
-                        Containers.dropItemStack(level, sourcePos.getX() + 0.5, sourcePos.getY() + 0.5,
-                                sourcePos.getZ() + 0.5, returned);
-                    }
-                    break;
-                }
+            int moved = available.getAmount() - remaining;
+            if (moved > 0) {
+                source.drain(new FluidStack(available.getFluid(), moved), IFluidHandler.FluidAction.EXECUTE);
             }
         }
     }
