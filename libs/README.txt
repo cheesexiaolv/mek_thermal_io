@@ -20,8 +20,19 @@ libs/ —— 开发期运行环境用的第三方 jar
 |---|---|---|
 | JEI 19.57.0.450 | `mezz.jei:jei-1.21.1-neoforge:19.57.0.450`（BlameJared maven） | 238B20C943BB7C1E4ED387B2D1BC463C656F44AB7C388DA1EEE148F54D383B52 |
 | Jade 15.10.6 | `maven.modrinth:jade:15.10.6+neoforge` | 276F1F65A20D04F536989C4F311949D770B52C440C23C2B904A08860F3C93810 |
-| IMBlocker 5.6.2.1 | `maven.modrinth:imblocker-original:5.6.2.1` | E41DC09209A527B839E79080B9103E138AAFC850AE81C8274C306E639E9C623A |
 | Mekanism: MoreMachine 1.4.2 (`mekmm`) | `maven.modrinth:mekanismmoremachine:1.21.1-1.4.2` | F019B2D47D4DD6DFD72F066BB86B1572AA9089AC530221EF2B2FF136218F3C53 |
 
 版本全部对齐实机实例 `D:\PCL\tech\versions\AQS 0.2.6\mods\`（2026-11-28 抄录）。
 核对方法：`Get-FileHash <jar> -Algorithm SHA256`，与上表不一致说明拿到的是别的版本。
+
+兼容性验证套装（1.21.1，2026-12-01 加）：
+
+| 文件 | 来源 | SHA-256 |
+|---|---|---|
+| MekanismEmpowered-1.21.1-21.1-1.2.2.jar | MekanismEmpowered（Lapis256）· GitHub Release `v21.1-1.2.2`。自带 IO/自动插入升级，且 mixin 同一个 `TileComponentEjector` | DAF379A04BC34854E69247E5CA7B76204886BCDD46C7D6E8B87FBFBA09759714 |
+| MekanismEmpoweredCore-1.21.1-21.1-1.2.2.jar | 同上套装里的 core jar（两个必须一起装） | CE7C747E8B20FFC807A5F64FA268673BDD6625BB1FC255159E13FA95138C7676 |
+
+**未安装的两个**（2026-12-01 尝试结果）：
+
+- `EvolvedMekanism` 1.21.1 需要 `igleelib [1.2,)`；能拿到的 igleelib 1.2.7（Modrinth maven）内部是 **Forge 47 元数据**（`mods.toml` + `loaderVersion="[47,)"`），NeoForge 21.1 直接拒载：`is for Minecraft Forge or an older version of NeoForge`。需要从 CurseForge 拿 NeoForge 版 igleelib 才能继续。
+- `EvolvedMekanismExtras`（masyumero）**1.21.1 没有任何 Release / Modrinth 产物**，只有 `neoforge1.21.1` 源码分支；要用只能自己构建。

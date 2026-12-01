@@ -9,6 +9,18 @@
 | `transfersDue()` 加工中封顶 1 轮 | ✅ | `MachineIoCycle:65`，`completedCycles > 0 ? 1 : 0`；待机仍 20 t 1 轮 |
 | 量不受限 | ✅ | 单轮本身全量（物品推空 / 流体化学品按罐内量 / 抽入灌满），`gradlew build` 通过、`runServer` `Done (5.488s)` |
 
+## Round 9 — dev 加装 Mekanism 生态兼容套装（2026-12-01，lead）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| MekanismEmpowered 21.1-1.2.2（+Core） | ✅ 已装并启动 | 两个 jar 进 `libs/`；`runServer` Mod List 含 `Mekanism: Empowered 21.1-1.2.2` / `Mekanism: Empowered Core 21.1-1.2.2`，`Done (9.223s)` |
+| 其 mixin 告警 | ⚠️ 可忽略 | 缺失的都是可选集成类（`com.jerry.mekextras.*`、`io.github.masyumero.emextras.*`、`com.jerry.mekaf.*`、`com.fxd927.mekanismelements.*`），无 `MixinApplyError` |
+| EvolvedMekanism 1.21.1-1.3.0-fix3 | ❌ 未装 | 需要 `igleelib`；Modrinth 上 1.21.1 的 igleelib 1.2.7 实为 **Forge 47 元数据**，NeoForge 21.1 拒载（`is for Minecraft Forge or an older version of NeoForge`） |
+| EvolvedMekanismExtras | ❌ 未装 | 无 1.21.1 Release / Modrinth 产物，仅 `neoforge1.21.1` 源码分支 |
+| 顺带修复 | ✅ | `build/libs` 里残留的 0.1.0 jar 会被 dev 运行时同时加载（启动报 `mek_thermal_io (version 0.1.0 -> 0.2.0)`）；删除后告警消失 |
+
+
+
 ## Round 8 — 配置系统 / 依赖区间 / README 精简 / 部署 AQS 0.3.1（2026-11-28，lead）
 
 | 项 | 结果 | 证据 |
@@ -19,7 +31,7 @@
 | 依赖区间 | ✅ | `mekanism_version_range` `[10.7.19,10.7.20)` → `[10.7.19,10.8)`；jar 内 `neoforge.mods.toml` 实测为 `[10.7.19,10.8)` |
 | 构建 | ✅ | `gradlew build` 通过（`processResources` 需 `--rerun-tasks` 才会重新展开 gradle.properties） |
 | README | ✅ | 重写：删除 dev 环境/本地路径/工具说明，保留 作用·配置·实现·优点·局限·兼容性·构建·许可 |
-| 部署 AQS 0.3.1 | ✅ | `mek_thermal_io-1.21.1-0.1.0.jar`（37.6 KB）已放入 `AQS 0.3.1\mods\`；该实例 NeoForge 21.1.264 / Mekanism 10.7.19.85，均落在依赖区间内 |
+| 部署 AQS 0.3.1 | ✅ | `mek_thermal_io-1.21.1-0.2.0.jar`（37.6 KB）已放入 `AQS 0.3.1\mods\`；该实例 NeoForge 21.1.264 / Mekanism 10.7.19.85，均落在依赖区间内 |
 | 游戏内（0.3.1） | -- | 需实机启动验证（模组加载、配置生效、升级与 IO 行为） |
 
 

@@ -72,13 +72,16 @@ dependencies {
     runtimeOnly "mezz.jei:jei-${minecraft_version}-neoforge:${jei_version}"
     runtimeOnly "maven.modrinth:jade:${jade_version}"
     runtimeOnly "maven.modrinth:mekanismmoremachine:${mekmm_version}"
+    // 兼容性验证用：EvolvedMekanism（追加 Upgrade 枚举）+ MekanismEmpowered（自带 IO 升级、也 mixin ejector）；
+    // 两者都放 libs/（本机 Gradle 走 127.0.0.1:7897 代理，Modrinth maven 拉不动，手动下载更稳）
     // mekanism_extras 的 mixin 目标里有 MekanismGenerators 的类，实机也装了它
     runtimeOnly files("libs/MekanismGenerators-${mekanism_version}.jar")
     // 没有公开 maven / 同版本多文件（fabric+neoforge）拿不准的 / 本机代理常关的，
     // 一律用 libs/ 里的实机 jar；sha256 与来源见 libs/README.txt
     ['mekanism_extras-' + mekanism_extras_version, 'IMBlocker-5.6.2.1-neoforge+1.20.6-1.21.8',
      'spark-' + spark_version, 'observable-5.4.4', 'architectury-13.0.11-neoforge',
-     'kotlinforforge-5.12.0-all'].each { name ->
+     'kotlinforforge-5.12.0-all', 'MekanismEmpowered-' + empowered_version,
+     'MekanismEmpoweredCore-' + empowered_version].each { name ->
         def jar = file("libs/${name}.jar")
         if (jar.exists()) {
             runtimeOnly files(jar)
